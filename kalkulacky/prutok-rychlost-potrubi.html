@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Průtok, rychlost proudění a tlaková ztráta v potrubí (offline)</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--muted:#5f6b7a;--line:#dde2e8;--acc:#1f6feb;--ok:#eaf6ec;--hi:#fff1e6;--lo:#eef3fb}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header{padding:18px 22px 6px} h1{font-size:20px;margin:0 0 4px} h2{font-size:16px;margin:0 0 10px}
+  .sub{color:var(--muted);margin:0}
+  main{padding:10px 22px 40px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 18px}
+  label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted)}
+  input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);min-width:0}
+  input[type=number]{text-align:right}
+  .row{display:flex;gap:6px} .row>*{flex:1}
+  .seg{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px}
+  .seg label{flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px}
+  .hidden{display:none!important}
+  table{border-collapse:collapse;width:100%}
+  th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:right;white-space:nowrap}
+  th{background:#f0f3f6;font-weight:600} td:first-child,th:first-child{text-align:left}
+  .scroll{overflow-x:auto}
+  .kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .kpi div{background:#f3f6fa;border-radius:8px;padding:10px 12px}
+  .kpi b{display:block;font-size:20px} .kpi span{color:var(--muted);font-size:12.5px}
+  tr.ok td{background:var(--ok)} tr.hi td{background:var(--hi)} tr.lo td{background:var(--lo)}
+  tr.sel td{font-weight:700}
+  .note{color:var(--muted);font-size:12.5px}
+  .legend span{display:inline-block;padding:1px 8px;border-radius:4px;margin-right:8px}
+  button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:#fff;cursor:pointer}
+  @media print{.noprint{display:none!important} body{background:#fff} .card{border:none;padding:6px 0}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Průtok, rychlost proudění a tlaková ztráta v potrubí</h1>
+  <p class="sub">Offline kalkulačka pro kapaliny (voda, nemrznoucí směsi). Darcy–Weisbach, součinitel tření podle Colebrooka–Whitea.</p>
+</header>
+<main>
+
+<section class="card">
+  <h2>1. Průtok</h2>
+  <div class="seg">
+    <label><input type="radio" name="mode" value="flow" checked> Zadám průtok</label>
+    <label><input type="radio" name="mode" value="power"> Zadám tepelný výkon a teplotní spád</label>
+    <label><input type="radio" name="mode" value="vel"> Zadám rychlost (výpočet průtoku pro zvolené potrubí)</label>
+  </div>
+  <div class="grid">
+    <label id="fFlow">Průtok
+      <div class="row"><input type="number" id="flow" value="1.2" step="0.01" min="0">
+      <select id="flowUnit">
+        <option value="m3h" selected>m³/h</option><option value="ls">l/s</option><option value="lmin">l/min</option>
+        <option value="lh">l/h</option><option value="kgh">kg/h</option><option value="kgs">kg/s</option>
+      </select></div></label>
+    <label id="fPower" class="hidden">Tepelný / chladicí výkon [kW]<input type="number" id="power" value="20" step="0.1" min="0"></label>
+    <label id="fDt" class="hidden">Teplotní spád ΔT [K]<input type="number" id="dT" value="10" step="0.5" min="0.1"></label>
+    <label id="fVel" class="hidden">Rychlost proudění [m/s]<input type="number" id="vel" value="0.8" step="0.05" min="0"></label>
+  </div>
+</section>
+
+<section class="card">
+  <h2>2. Médium</h2>
+  <div class="grid">
+    <label>Médium
+      <select id="medium">
+        <option value="water" selected>Voda</option>
+        <option value="eg30">Etylenglykol 30 % (obj.)</option>
+        <option value="pg30">Propylenglykol 30 % (obj.)</option>
+        <option value="pg40">Propylenglykol 40 % (obj.)</option>
+        <option value="custom">Vlastní hodnoty</option>
+      </select></label>
+    <label>Střední teplota média [°C]<input type="number" id="temp" value="60" step="1"></label>
+    <label>Hustota ρ [kg/m³]<input type="number" id="rho" step="0.1"></label>
+    <label>Kinematická viskozita ν [mm²/s]<input type="number" id="nu" step="0.001"></label>
+    <label>Měrná tepelná kapacita c [kJ/(kg·K)]<input type="number" id="cp" step="0.001"></label>
+  </div>
+  <p class="note">Vlastnosti se doplní automaticky podle média a teploty (u vody přesná tabulka, u glykolových směsí orientační hodnoty). Pro vlastní hodnoty zvolte „Vlastní hodnoty“.</p>
+</section>
+
+<section class="card">
+  <h2>3. Potrubí</h2>
+  <div class="grid">
+    <label>Druh potrubí<select id="series"></select></label>
+    <label>Dimenze<select id="dim"></select></label>
+    <label id="fDi" class="hidden">Vnitřní průměr [mm]<input type="number" id="di" value="25" step="0.1" min="0.1"></label>
+    <label>Absolutní drsnost k [mm]<input type="number" id="rough" step="0.001" min="0"></label>
+    <label>Délka úseku [m]<input type="number" id="len" value="10" step="0.5" min="0"></label>
+    <label>Součet místních odporů Σζ [-]<input type="number" id="zeta" value="0" step="0.1" min="0"></label>
+  </div>
+  <div class="grid" style="margin-top:10px">
+    <label>Doporučená rychlost min. [m/s]<input type="number" id="vMin" value="0.3" step="0.05"></label>
+    <label>Doporučená rychlost max. [m/s]<input type="number" id="vMax" value="1.0" step="0.05"></label>
+    <label>Max. měrná tlaková ztráta R [Pa/m]<input type="number" id="rMax" value="150" step="10"></label>
+  </div>
+</section>
+
+<section class="card">
+  <h2>4. Výsledek pro zvolené potrubí</h2>
+  <div class="kpi" id="kpi"></div>
+  <p class="note" id="regime"></p>
+</section>
+
+<section class="card">
+  <h2>5. Přehled všech dimenzí zvolené řady</h2>
+  <p class="legend note"><span style="background:var(--ok)">v doporučeném rozsahu</span><span style="background:var(--hi)">příliš vysoká rychlost / R</span><span style="background:var(--lo)">nízká rychlost</span></p>
+  <div class="scroll"><table id="tbl"></table></div>
+  <p class="note" id="tblNote"></p>
+</section>
+
+<section class="card noprint">
+  <button onclick="window.print()">Tisk / PDF</button>
+  <p class="note">Vztahy: Q = Φ / (ρ·c·ΔT); v = Q / (π·d²/4); Re = v·d / ν; laminární proudění (Re &lt; 2320): λ = 64/Re; jinak Colebrook–White: 1/√λ = −2·log₁₀(k/(3,71·d) + 2,51/(Re·√λ)). Měrná ztráta třením R = λ/d · ρv²/2 [Pa/m]; místní ztráty Z = Σζ · ρv²/2; celkem Δp = R·L + Z. V přechodové oblasti (2320–4000) je výsledek nejistý.<br>
+  Orientační rychlosti: otopné soustavy rozvody 0,3–1,0 m/s (u těles a v obytných místnostech do 0,5 m/s), páteřní rozvody 1,0–2,0 m/s, studená a teplá voda 0,5–1,5 m/s (max. ~2 m/s); typická měrná ztráta otopných rozvodů 50–200 Pa/m.</p>
+</section>
+</main>
+
+<script>
+"use strict";
+// [označení, vnější průměr × tloušťka stěny, vnitřní průměr mm]
+const SERIES = {
+  steelThread: {name:"Ocel závitová, střední řada (EN 10255-M)", k:0.045, pipes:[
+    ["DN10 (3/8\")","17,2×2,3",12.6],["DN15 (1/2\")","21,3×2,6",16.1],["DN20 (3/4\")","26,9×2,6",21.7],["DN25 (1\")","33,7×3,2",27.3],
+    ["DN32 (5/4\")","42,4×3,2",36.0],["DN40 (6/4\")","48,3×3,2",41.9],["DN50 (2\")","60,3×3,6",53.1],["DN65 (2 1/2\")","76,1×3,6",68.9],
+    ["DN80 (3\")","88,9×4,0",80.9],["DN100 (4\")","114,3×4,5",105.3],["DN125 (5\")","139,7×5,0",129.7],["DN150 (6\")","165,1×5,0",155.1]]},
+  steelSeam: {name:"Ocel bezešvá / svařovaná (EN 10220/10216)", k:0.045, pipes:[
+    ["DN15","21,3×2,0",17.3],["DN20","26,9×2,3",22.3],["DN25","33,7×2,6",28.5],["DN32","42,4×2,6",37.2],["DN40","48,3×2,6",43.1],
+    ["DN50","60,3×2,9",54.5],["DN65","76,1×2,9",70.3],["DN80","88,9×3,2",82.5],["DN100","114,3×3,6",107.1],["DN125","139,7×4,0",131.7],
+    ["DN150","168,3×4,5",159.3],["DN200","219,1×6,3",206.5],["DN250","273,0×6,3",260.4],["DN300","323,9×7,1",309.7]]},
+  steelPress: {name:"Uhlíková ocel lisovací, tenkostěnná (EN 10305)", k:0.01, pipes:[
+    ["12×1,2","12×1,2",9.6],["15×1,2","15×1,2",12.6],["18×1,2","18×1,2",15.6],["22×1,5","22×1,5",19.0],["28×1,5","28×1,5",25.0],
+    ["35×1,5","35×1,5",32.0],["42×1,5","42×1,5",39.0],["54×1,5","54×1,5",51.0],["76,1×2","76,1×2",72.1],["88,9×2","88,9×2",84.9],["108×2","108×2",104.0]]},
+  stainless: {name:"Nerez lisovací (1.4401/1.4521)", k:0.0015, pipes:[
+    ["15×1,0","15×1,0",13.0],["18×1,0","18×1,0",16.0],["22×1,2","22×1,2",19.6],["28×1,2","28×1,2",25.6],["35×1,5","35×1,5",32.0],
+    ["42×1,5","42×1,5",39.0],["54×1,5","54×1,5",51.0],["76,1×2","76,1×2",72.1],["88,9×2","88,9×2",84.9],["108×2","108×2",104.0]]},
+  copper: {name:"Měď (EN 1057)", k:0.0015, pipes:[
+    ["10×1","10×1",8.0],["12×1","12×1",10.0],["15×1","15×1",13.0],["18×1","18×1",16.0],["22×1","22×1",20.0],["28×1,5","28×1,5",25.0],
+    ["35×1,5","35×1,5",32.0],["42×1,5","42×1,5",39.0],["54×2","54×2",50.0],["64×2","64×2",60.0],["76,1×2","76,1×2",72.1],
+    ["88,9×2","88,9×2",84.9],["108×2,5","108×2,5",103.0]]},
+  ppr20: {name:"PP-R PN20 (SDR 6)", k:0.007, pipes:[
+    ["20×3,4","20×3,4",13.2],["25×4,2","25×4,2",16.6],["32×5,4","32×5,4",21.2],["40×6,7","40×6,7",26.6],["50×8,3","50×8,3",33.4],
+    ["63×10,5","63×10,5",42.0],["75×12,5","75×12,5",50.0],["90×15,0","90×15,0",60.0],["110×18,3","110×18,3",73.4]]},
+  ppr16: {name:"PP-R PN16 (SDR 7,4)", k:0.007, pipes:[
+    ["20×2,8","20×2,8",14.4],["25×3,5","25×3,5",18.0],["32×4,4","32×4,4",23.2],["40×5,5","40×5,5",29.0],["50×6,9","50×6,9",36.2],
+    ["63×8,6","63×8,6",45.8],["75×10,3","75×10,3",54.4],["90×12,3","90×12,3",65.4],["110×15,1","110×15,1",79.8]]},
+  multilayer: {name:"Vícevrstvé PE-Xc/Al/PE (PE-RT/Al/PE)", k:0.007, pipes:[
+    ["14×2","14×2",10.0],["16×2","16×2",12.0],["18×2","18×2",14.0],["20×2","20×2",16.0],["26×3","26×3",20.0],["32×3","32×3",26.0],
+    ["40×3,5","40×3,5",33.0],["50×4","50×4",42.0],["63×4,5","63×4,5",54.0],["75×5","75×5",65.0]]},
+  pex: {name:"PE-X / PE-RT (podlahové vytápění)", k:0.007, pipes:[
+    ["14×2","14×2",10.0],["16×2","16×2",12.0],["17×2","17×2",13.0],["18×2","18×2",14.0],["20×2","20×2",16.0],["25×2,3","25×2,3",20.4],["32×2,9","32×2,9",26.2]]},
+  pe100: {name:"PE100 SDR11 (voda, PN16)", k:0.007, pipes:[
+    ["32×2,9","32×2,9",26.2],["40×3,7","40×3,7",32.6],["50×4,6","50×4,6",40.8],["63×5,8","63×5,8",51.4],["75×6,8","75×6,8",61.4],
+    ["90×8,2","90×8,2",73.6],["110×10,0","110×10,0",90.0],["125×11,4","125×11,4",102.2],["160×14,6","160×14,6",130.8],["200×18,2","200×18,2",163.6]]},
+  custom: {name:"Vlastní vnitřní průměr", k:0.045, pipes:[]}
+};
+
+// Voda: t [°C] → ρ [kg/m³], ν [mm²/s], c [kJ/kgK]
+const WATER = [
+  [0,999.8,1.792,4.217],[10,999.7,1.307,4.192],[20,998.2,1.004,4.182],[30,995.7,0.801,4.178],[40,992.2,0.658,4.179],
+  [50,988.0,0.553,4.181],[60,983.2,0.475,4.185],[70,977.8,0.413,4.190],[80,971.8,0.365,4.197],[90,965.3,0.326,4.205],
+  [100,958.4,0.295,4.216],[110,951.0,0.272,4.229],[120,943.1,0.252,4.245]];
+// Glykolové směsi (orientační): t → ρ, ν, c
+const GLYCOL = {
+  eg30:[[-10,1050,6.2,3.57],[0,1048,4.1,3.60],[20,1040,2.1,3.65],[40,1030,1.25,3.71],[60,1019,0.85,3.76],[80,1006,0.62,3.82],[100,993,0.48,3.87]],
+  pg30:[[-10,1038,10.5,3.75],[0,1036,6.4,3.78],[20,1029,2.9,3.83],[40,1019,1.6,3.88],[60,1008,1.0,3.93],[80,995,0.70,3.98],[100,982,0.52,4.03]],
+  pg40:[[-20,1050,25.0,3.53],[0,1045,10.0,3.60],[20,1037,4.2,3.67],[40,1026,2.1,3.73],[60,1014,1.25,3.80],[80,1001,0.85,3.86],[100,987,0.62,3.92]]
+};
+function interp(tab, t){
+  if(t <= tab[0][0]) return tab[0].slice(1);
+  for(let i=1;i<tab.length;i++){
+    if(t <= tab[i][0]){
+      const a = tab[i-1], b = tab[i], f = (t-a[0])/(b[0]-a[0]);
+      // viskozitu interpolujeme logaritmicky
+      return [a[1]+f*(b[1]-a[1]), Math.exp(Math.log(a[2])+f*(Math.log(b[2])-Math.log(a[2]))), a[3]+f*(b[3]-a[3])];
+    }
+  }
+  return tab[tab.length-1].slice(1);
+}
+
+const $ = id => document.getElementById(id);
+const num = id => { const n = parseFloat(String($(id).value).replace(",", ".")); return isFinite(n) ? n : 0; };
+const fmt = (v,d=2) => isFinite(v) ? v.toLocaleString("cs-CZ",{minimumFractionDigits:d,maximumFractionDigits:d}) : "–";
+const mode = () => document.querySelector("input[name=mode]:checked").value;
+
+function lambda(Re, kRel){
+  if(Re <= 0) return 0;
+  if(Re < 2320) return 64/Re;
+  // Swamee–Jain jako start, pak iterace Colebrook
+  let l = 0.25 / Math.pow(Math.log10(kRel/3.7 + 5.74/Math.pow(Re,0.9)), 2);
+  for(let i=0;i<50;i++){
+    const n = Math.pow(-2*Math.log10(kRel/3.71 + 2.51/(Re*Math.sqrt(l))), -2);
+    if(Math.abs(n-l) < 1e-10){ l = n; break; } l = n;
+  }
+  return l;
+}
+
+function hydraulics(Q, dmm, kmm, rho, nu){ // Q m³/s
+  const d = dmm/1000, A = Math.PI*d*d/4, v = Q/A, Re = v*d/(nu*1e-6);
+  const lam = lambda(Re, kmm/dmm), pd = rho*v*v/2, R = lam/d*pd;
+  return {A, v, Re, lam, pd, R};
+}
+
+function fillMedium(){
+  const m = $("medium").value;
+  if(m === "custom") return;
+  const t = num("temp");
+  const [rho, nu, cp] = interp(m === "water" ? WATER : GLYCOL[m], t);
+  $("rho").value = rho.toFixed(1); $("nu").value = nu.toFixed(3); $("cp").value = cp.toFixed(3);
+}
+
+function fillSeries(){
+  $("series").innerHTML = Object.entries(SERIES).map(([k,s]) => `<option value="${k}">${s.name}</option>`).join("");
+  $("series").value = "steelThread";
+}
+function fillDims(){
+  const s = SERIES[$("series").value];
+  $("rough").value = s.k;
+  $("fDi").classList.toggle("hidden", s.pipes.length > 0);
+  $("dim").parentElement.classList.toggle("hidden", s.pipes.length === 0);
+  $("dim").innerHTML = s.pipes.map((p,i) => `<option value="${i}">${p[0]} – ${p[1]} (d = ${fmt(p[2],1)} mm)</option>`).join("");
+  if(s.pipes.length) $("dim").value = Math.min(3, s.pipes.length-1);
+}
+function selectedDi(){
+  const s = SERIES[$("series").value];
+  return s.pipes.length ? s.pipes[+$("dim").value][2] : num("di");
+}
+
+function flowM3s(rho, cp){
+  const md = mode();
+  if(md === "power"){ const dT = Math.max(num("dT"), 1e-6); return num("power") / (rho*cp*dT); } // kW/(kg/m³·kJ/kgK·K) = m³/s
+  if(md === "vel"){ const d = selectedDi()/1000; return num("vel") * Math.PI*d*d/4; }
+  const q = num("flow");
+  switch($("flowUnit").value){
+    case "m3h": return q/3600; case "ls": return q/1000; case "lmin": return q/60000; case "lh": return q/3.6e6;
+    case "kgh": return q/3600/rho; case "kgs": return q/rho;
+  }
+  return 0;
+}
+
+function classify(v, R){
+  const vMin = num("vMin"), vMax = num("vMax"), rMax = num("rMax");
+  if(v > vMax || R > rMax) return "hi";
+  if(v < vMin) return "lo";
+  return "ok";
+}
+
+function calc(){
+  const md = mode();
+  $("fFlow").classList.toggle("hidden", md !== "flow");
+  $("fPower").classList.toggle("hidden", md !== "power");
+  $("fDt").classList.toggle("hidden", md !== "power");
+  $("fVel").classList.toggle("hidden", md !== "vel");
+
+  const rho = num("rho"), nu = num("nu"), cp = num("cp"), k = num("rough"), L = num("len"), zeta = num("zeta");
+  const Q = flowM3s(rho, cp), di = selectedDi();
+  const h = hydraulics(Q, di, k, rho, nu);
+  const dpF = h.R*L, dpZ = zeta*h.pd, dp = dpF + dpZ;
+  const mflow = Q*rho*3600, dTset = num("dT");
+  const powerAtDt = Q*rho*cp*(md === "power" ? dTset : (dTset || 10));
+
+  $("kpi").innerHTML = [
+    ["Objemový průtok", fmt(Q*3600,3)+" m³/h", fmt(Q*1000,3)+" l/s · "+fmt(Q*60000,1)+" l/min"],
+    ["Hmotnostní průtok", fmt(mflow,0)+" kg/h", fmt(mflow/3600,3)+" kg/s"],
+    ["Rychlost proudění", fmt(h.v,2)+" m/s", "vnitřní průměr "+fmt(di,1)+" mm, průřez "+fmt(h.A*1e4,2)+" cm²"],
+    ["Reynoldsovo číslo", fmt(h.Re,0), "λ = "+fmt(h.lam,4)],
+    ["Měrná ztráta třením R", fmt(h.R,1)+" Pa/m", fmt(h.R/9.80665*1000/rho,1)+" mm v.s./m"],
+    ["Dynamický tlak", fmt(h.pd,1)+" Pa", "ρv²/2"],
+    ["Ztráta třením R·L", fmt(dpF/1000,3)+" kPa", "na délce "+fmt(L,1)+" m"],
+    ["Místní ztráty Z", fmt(dpZ/1000,3)+" kPa", "Σζ = "+fmt(zeta,1)],
+    ["Celková tlaková ztráta", fmt(dp/1000,3)+" kPa", fmt(dp/rho/9.80665,3)+" m v.s. · "+fmt(dp/1e5,4)+" bar"],
+    [md === "power" ? "Přenášený výkon" : "Výkon při ΔT = "+fmt(dTset || 10,1)+" K", fmt(powerAtDt,2)+" kW", "Φ = Q·ρ·c·ΔT"]
+  ].map(([a,b,c]) => `<div><span>${a}</span><b>${b}</b><span>${c}</span></div>`).join("");
+
+  let reg = h.Re < 2320 ? "Laminární proudění." : h.Re < 4000 ? "Přechodová oblast – výsledek tlakové ztráty je nejistý." : "Turbulentní proudění.";
+  const c = classify(h.v, h.R);
+  reg += c === "ok" ? " Rychlost i měrná ztráta jsou v nastaveném doporučeném rozsahu."
+       : c === "hi" ? " Rychlost nebo měrná ztráta překračuje nastavené maximum – zvažte větší dimenzi."
+       : " Rychlost je pod doporučeným minimem – zvažte menší dimenzi (odvzdušnění, cena).";
+  $("regime").textContent = reg;
+
+  const s = SERIES[$("series").value];
+  if(!s.pipes.length){ $("tbl").innerHTML = ""; $("tblNote").textContent = "Pro vlastní průměr se přehled nezobrazuje."; return; }
+  const sel = +$("dim").value;
+  let rows = `<tr><th>Dimenze</th><th>D×s [mm]</th><th>d vnitřní [mm]</th><th>v [m/s]</th><th>Re</th><th>λ</th><th>R [Pa/m]</th><th>Δp celkem [kPa]</th><th>Q při v<sub>max</sub> [m³/h]</th></tr>`;
+  let best = null;
+  s.pipes.forEach((p,i) => {
+    const hi = hydraulics(Q, p[2], k, rho, nu), cl = classify(hi.v, hi.R);
+    if(best === null && cl !== "hi") best = i;
+    const dpi = hi.R*L + zeta*hi.pd, dm = p[2]/1000;
+    rows += `<tr class="${cl}${i===sel?" sel":""}"><td>${p[0]}</td><td>${p[1]}</td><td>${fmt(p[2],1)}</td><td>${fmt(hi.v,2)}</td><td>${fmt(hi.Re,0)}</td><td>${fmt(hi.lam,4)}</td><td>${fmt(hi.R,1)}</td><td>${fmt(dpi/1000,3)}</td><td>${fmt(num("vMax")*Math.PI*dm*dm/4*3600,2)}</td></tr>`;
+  });
+  $("tbl").innerHTML = rows;
+  $("tblNote").textContent = (best !== null ? `Nejmenší vyhovující dimenze (v ≤ ${fmt(num("vMax"),2)} m/s a R ≤ ${fmt(num("rMax"),0)} Pa/m): ${s.pipes[best][0]}. ` : "Žádná dimenze řady nevyhovuje limitům. ")
+    + "Tučně je zvýrazněna zvolená dimenze. Přehled počítá se stejným průtokem pro všechny dimenze.";
+}
+
+fillSeries(); fillDims(); fillMedium(); calc();
+document.addEventListener("input", e => {
+  if(e.target.id === "temp" || e.target.id === "medium") fillMedium();
+  if(["rho","nu","cp"].includes(e.target.id) && $("medium").value !== "custom"){ $("medium").value = "custom"; }
+  calc();
+});
+document.addEventListener("change", e => {
+  if(e.target.id === "series") fillDims();
+  if(e.target.id === "medium") fillMedium();
+  calc();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Porovnání nákladů na vytápění, teplou vodu a elektřinu (offline)</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--muted:#5f6b7a;--line:#dde2e8;--acc:#1f6feb;--good:#1a7f37;--bad:#b42318;}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header{padding:18px 22px 6px}
+  h1{font-size:20px;margin:0 0 4px}
+  h2{font-size:16px;margin:0 0 10px}
+  .sub{color:var(--muted);margin:0}
+  main{padding:10px 22px 40px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 18px}
+  label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted)}
+  input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);min-width:0}
+  input[type=number]{text-align:right}
+  table{border-collapse:collapse;width:100%}
+  th,td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:right;white-space:nowrap}
+  th{font-weight:600;background:#f0f3f6;position:sticky;top:0}
+  td:first-child,th:first-child{text-align:left}
+  .scroll{overflow-x:auto}
+  table.edit input,table.edit select{width:100%;padding:3px 5px}
+  table.edit input[type=number]{width:86px}
+  table.edit td.name input{width:230px;text-align:left}
+  .btns{display:flex;flex-wrap:wrap;gap:8px}
+  button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:#fff;cursor:pointer}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+  .bar{height:12px;background:var(--acc);border-radius:3px;min-width:2px}
+  .barcell{width:30%;text-align:left}
+  .best td{background:#eaf6ec}
+  .note{color:var(--muted);font-size:12.5px}
+  .hint{font-size:12px;color:var(--muted)}
+  details summary{cursor:pointer;font-weight:600}
+  .warn{background:#fff8e6;border:1px solid #f1d28a;border-radius:8px;padding:8px 12px;font-size:13px}
+  @media print{.noprint{display:none!important} body{background:#fff} .card{border:none;padding:6px 0}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Porovnání ročních nákladů na vytápění, teplou vodu a elektřinu</h1>
+  <p class="sub">Offline kalkulačka: funguje bez internetu a vstupy se ukládají do prohlížeče.</p>
+</header>
+<main>
+
+<div class="warn noprint">Ceny energií v tabulkách jsou <b>orientační výchozí hodnoty</b> (vč. DPH). Před použitím je přepište podle aktuálních ceníků vašeho dodavatele a distribuční oblasti. Tlačítkem „Export“ uložíte celé nastavení do souboru.</div>
+
+<section class="card">
+  <h2>1. Potřeba energie objektu</h2>
+  <div class="grid">
+    <label>Potřeba tepla na vytápění [kWh/rok]<input type="number" id="qHeat" step="100" min="0"><span class="hint" id="qHeatGJ"></span></label>
+    <label>Potřeba tepla na ohřev teplé vody [kWh/rok]<input type="number" id="qDhw" step="100" min="0"><span class="hint" id="qDhwGJ"></span></label>
+    <label>Elektřina pro domácnost (spotřebiče, osvětlení) [kWh/rok]<input type="number" id="eHouse" step="100" min="0"></label>
+    <label>Hodnocené období [roky] (pro roční odpis investice)<input type="number" id="years" step="1" min="1"></label>
+  </div>
+  <details style="margin-top:12px" class="noprint">
+    <summary>Odhad potřeby tepla, pokud ji neznáte</summary>
+    <div class="grid" style="margin-top:10px">
+      <label>Vytápěná plocha [m²]<input type="number" id="estArea" value="120" min="0"></label>
+      <label>Měrná potřeba tepla na vytápění [kWh/(m²·rok)]
+        <select id="estSpec">
+          <option value="15">pasivní dům (≈15)</option>
+          <option value="40">nízkoenergetický (≈40)</option>
+          <option value="80" selected>novostavba / zateplený dům (≈80)</option>
+          <option value="130">starší částečně zateplený (≈130)</option>
+          <option value="200">nezateplený starší dům (≈200)</option>
+        </select></label>
+      <label>Počet osob<input type="number" id="estPers" value="4" min="0"></label>
+      <label>Teplá voda na osobu [kWh/rok] (vč. ztrát)<input type="number" id="estDhwPers" value="1000" min="0"></label>
+    </div>
+    <div class="btns" style="margin-top:10px"><button id="estApply">Použít odhad</button></div>
+  </details>
+</section>
+
+<section class="card">
+  <h2>2. Ceny paliv a tepla</h2>
+  <div class="scroll"><table class="edit" id="fuelTable"></table></div>
+  <p class="note">Cena za jednotku × výhřevnost určuje cenu za kWh. Stálé platby (např. u plynu) se započtou jen variantám, které dané palivo používají.</p>
+</section>
+
+<section class="card">
+  <h2>3. Elektřina – distribuční sazby</h2>
+  <div class="scroll"><table class="edit" id="tariffTable"></table></div>
+  <p class="note">VT/NT = vysoký/nízký tarif vč. silové elektřiny, distribuce, poplatků a DPH. Stálé platby = měsíční plat obchodníkovi + platba za jistič (podle velikosti hlavního jističe). Podíl NT udává, jaká část spotřeby se odebere v nízkém tarifu.</p>
+</section>
+
+<section class="card">
+  <h2>4. Varianty zdrojů tepla</h2>
+  <div class="scroll"><table class="edit" id="varTable"></table></div>
+  <div class="btns noprint" style="margin-top:10px"><button id="addVar">+ Přidat variantu</button></div>
+  <p class="note">Účinnost / SCOP = poměr dodaného tepla ke spotřebované energii za sezónu (u tepelných čerpadel sezónní topný faktor). Pomocná el. = čerpadla, ventilátory, regulace [kWh/rok]. Servis = revize, kominík, údržba [Kč/rok]. Investice slouží jen k orientačnímu ročnímu odpisu (investice ÷ hodnocené období).</p>
+</section>
+
+<section class="card">
+  <h2>5. Výsledky</h2>
+  <div class="scroll"><table id="resTable"></table></div>
+  <p class="note" id="resNote"></p>
+</section>
+
+<section class="card noprint">
+  <div class="btns">
+    <button class="primary" onclick="window.print()">Tisk / PDF</button>
+    <button id="exportBtn">Export nastavení (JSON)</button>
+    <label style="flex-direction:row;align-items:center;gap:6px"><button id="importBtn" type="button">Import nastavení</button><input type="file" id="importFile" accept="application/json" style="display:none"></label>
+    <button id="csvBtn">Výsledky do CSV</button>
+    <button id="resetBtn">Obnovit výchozí hodnoty</button>
+  </div>
+  <p class="note">Postup výpočtu: energie dodaná zdroji = potřeba tepla ÷ účinnost (SCOP). Elektřina se oceňuje váženě podle podílu NT dané sazby, zvlášť pro vytápění a ohřev vody a zvlášť pro domácnost. K variabilním nákladům se připočtou stálé platby za elektřinu (u sazby varianty), stálé platby za použitá paliva a servis. Výsledky nezahrnují pořizovací náklady, ty se uvádějí jen jako orientační roční odpis.</p>
+</section>
+</main>
+
+<script>
+"use strict";
+const STORE_KEY = "kalk-naklady-vytapeni-v1";
+
+const DEFAULTS = {
+  qHeat: 10000, qDhw: 3500, eHouse: 2500, years: 15,
+  fuels: [
+    {id:"gas",   name:"Zemní plyn",             unit:"kWh", price:2.10, kwhPerUnit:1,    fixed:200, note:"cena vč. distribuce a DPH"},
+    {id:"lpg",   name:"Propan (LPG)",           unit:"l",   price:17.0, kwhPerUnit:7.0,  fixed:0,   note:"≈25,3 MJ/l"},
+    {id:"coal",  name:"Hnědé uhlí (ořech)",     unit:"q",   price:650,  kwhPerUnit:480,  fixed:0,   note:"≈17,3 MJ/kg"},
+    {id:"wood",  name:"Palivové dřevo (suché)", unit:"prm", price:1800, kwhPerUnit:1700, fixed:0,   note:"tvrdé dřevo, vlhkost do 20 %"},
+    {id:"pellet",name:"Dřevní pelety",          unit:"t",   price:7500, kwhPerUnit:4800, fixed:0,   note:"≈17,3 MJ/kg"},
+    {id:"dh",    name:"Dálkové teplo (CZT)",    unit:"GJ",  price:850,  kwhPerUnit:277.78, fixed:0, note:"1 GJ = 277,78 kWh"}
+  ],
+  tariffs: [
+    {id:"D02d", name:"D02d – běžná (bez NT)",            vt:5.80, nt:5.80, fixed:330, ntHeat:0,    ntHouse:0},
+    {id:"D25d", name:"D25d – akumulace/ohřev vody 8 h NT", vt:6.60, nt:3.90, fixed:450, ntHeat:1.00, ntHouse:0.35},
+    {id:"D26d", name:"D26d – akumulace 8 h NT (vyšší příkon)", vt:6.30, nt:3.80, fixed:600, ntHeat:1.00, ntHouse:0.35},
+    {id:"D45d", name:"D45d – přímotopy, elektrokotel 20 h NT", vt:4.70, nt:4.30, fixed:750, ntHeat:0.90, ntHouse:0.80},
+    {id:"D56d", name:"D56d – tepelné čerpadlo 22 h NT",  vt:4.60, nt:4.25, fixed:700, ntHeat:0.95, ntHouse:0.88},
+    {id:"D57d", name:"D57d – tepelné čerpadlo 20 h NT",  vt:4.60, nt:4.20, fixed:650, ntHeat:0.90, ntHouse:0.80}
+  ],
+  variants: [
+    {on:true, name:"Plynový kotel klasický",          hf:"gas",   he:0.88, wf:"gas",   we:0.85, tariff:"D02d", aux:150, service:1500, inv:60000},
+    {on:true, name:"Plynový kotel kondenzační",       hf:"gas",   he:0.97, wf:"gas",   we:0.92, tariff:"D02d", aux:120, service:1500, inv:80000},
+    {on:true, name:"Kondenzační kotel na propan",     hf:"lpg",   he:0.95, wf:"lpg",   we:0.90, tariff:"D02d", aux:120, service:2500, inv:90000},
+    {on:true, name:"TČ vzduch–voda",                  hf:"el",    he:3.0,  wf:"el",    we:2.5,  tariff:"D56d", aux:0,   service:2500, inv:280000},
+    {on:true, name:"TČ země–voda (vrty)",             hf:"el",    he:4.0,  wf:"el",    we:3.0,  tariff:"D56d", aux:0,   service:2500, inv:450000},
+    {on:true, name:"TČ vzduch–vzduch + el. bojler",   hf:"el",    he:3.5,  wf:"el",    we:0.95, tariff:"D57d", aux:0,   service:1500, inv:150000},
+    {on:true, name:"Elektrokotel",                    hf:"el",    he:0.99, wf:"el",    we:0.95, tariff:"D45d", aux:100, service:500,  inv:50000},
+    {on:true, name:"Elektrické přímotopy + bojler",   hf:"el",    he:1.00, wf:"el",    we:0.95, tariff:"D45d", aux:0,   service:0,    inv:60000},
+    {on:true, name:"Akumulační kamna + bojler",       hf:"el",    he:0.95, wf:"el",    we:0.95, tariff:"D25d", aux:0,   service:0,    inv:90000},
+    {on:true, name:"Automatický kotel na pelety",     hf:"pellet",he:0.88, wf:"pellet",we:0.75, tariff:"D02d", aux:300, service:3000, inv:180000},
+    {on:true, name:"Zplyňovací kotel na dřevo + el. bojler", hf:"wood", he:0.80, wf:"el", we:0.95, tariff:"D25d", aux:200, service:2000, inv:150000},
+    {on:true, name:"Automatický kotel na hnědé uhlí", hf:"coal",  he:0.80, wf:"coal",  we:0.70, tariff:"D02d", aux:250, service:2500, inv:120000},
+    {on:true, name:"Dálkové teplo (CZT)",             hf:"dh",    he:0.98, wf:"dh",    we:0.95, tariff:"D02d", aux:50,  service:0,    inv:40000}
+  ]
+};
+
+let S = load();
+
+function load(){
+  try{ const s = JSON.parse(localStorage.getItem(STORE_KEY)); if(s && s.variants) return s; }catch(e){}
+  return structuredClone(DEFAULTS);
+}
+function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(S)); }catch(e){} }
+
+const $ = id => document.getElementById(id);
+const num = v => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : 0; };
+const fmt = (v, d=0) => v.toLocaleString("cs-CZ", {minimumFractionDigits:d, maximumFractionDigits:d});
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function fuelOptions(sel){
+  let o = `<option value="el"${sel==="el"?" selected":""}>Elektřina</option>`;
+  for(const f of S.fuels) o += `<option value="${f.id}"${sel===f.id?" selected":""}>${esc(f.name)}</option>`;
+  return o;
+}
+function tariffOptions(sel){
+  return S.tariffs.map(t => `<option value="${t.id}"${sel===t.id?" selected":""}>${esc(t.id)}</option>`).join("");
+}
+
+function renderInputs(){
+  for(const k of ["qHeat","qDhw","eHouse","years"]) $(k).value = S[k];
+
+  let h = `<tr><th>Palivo</th><th>Jednotka</th><th>Cena [Kč/jedn.]</th><th>Výhřevnost [kWh/jedn.]</th><th>Cena [Kč/kWh]</th><th>Stálé platby [Kč/měs.]</th><th>Poznámka</th></tr>`;
+  S.fuels.forEach((f,i) => {
+    h += `<tr><td class="name"><input data-t="fuels" data-i="${i}" data-k="name" value="${esc(f.name)}"></td>
+      <td><input data-t="fuels" data-i="${i}" data-k="unit" value="${esc(f.unit)}" style="width:60px"></td>
+      <td><input type="number" step="0.01" data-t="fuels" data-i="${i}" data-k="price" value="${f.price}"></td>
+      <td><input type="number" step="0.01" data-t="fuels" data-i="${i}" data-k="kwhPerUnit" value="${f.kwhPerUnit}"></td>
+      <td id="fuelKwh${i}"></td>
+      <td><input type="number" step="1" data-t="fuels" data-i="${i}" data-k="fixed" value="${f.fixed}"></td>
+      <td style="text-align:left"><input data-t="fuels" data-i="${i}" data-k="note" value="${esc(f.note||"")}" style="width:220px;text-align:left"></td></tr>`;
+  });
+  $("fuelTable").innerHTML = h;
+
+  h = `<tr><th>Sazba</th><th>VT [Kč/kWh]</th><th>NT [Kč/kWh]</th><th>Stálé platby [Kč/měs.]</th><th>Podíl NT – vytápění a TV</th><th>Podíl NT – domácnost</th></tr>`;
+  S.tariffs.forEach((t,i) => {
+    h += `<tr><td class="name"><input data-t="tariffs" data-i="${i}" data-k="name" value="${esc(t.name)}"></td>
+      <td><input type="number" step="0.01" data-t="tariffs" data-i="${i}" data-k="vt" value="${t.vt}"></td>
+      <td><input type="number" step="0.01" data-t="tariffs" data-i="${i}" data-k="nt" value="${t.nt}"></td>
+      <td><input type="number" step="1" data-t="tariffs" data-i="${i}" data-k="fixed" value="${t.fixed}"></td>
+      <td><input type="number" step="0.05" min="0" max="1" data-t="tariffs" data-i="${i}" data-k="ntHeat" value="${t.ntHeat}"></td>
+      <td><input type="number" step="0.05" min="0" max="1" data-t="tariffs" data-i="${i}" data-k="ntHouse" value="${t.ntHouse}"></td></tr>`;
+  });
+  $("tariffTable").innerHTML = h;
+
+  h = `<tr><th>Počítat</th><th>Varianta</th><th>Palivo – vytápění</th><th>Účinnost / SCOP</th><th>Palivo – TV</th><th>Účinnost / COP TV</th><th>Sazba el.</th><th>Pomocná el. [kWh/r]</th><th>Servis [Kč/r]</th><th>Investice [Kč]</th><th class="noprint"></th></tr>`;
+  S.variants.forEach((v,i) => {
+    h += `<tr><td style="text-align:center"><input type="checkbox" data-t="variants" data-i="${i}" data-k="on"${v.on?" checked":""}></td>
+      <td class="name"><input data-t="variants" data-i="${i}" data-k="name" value="${esc(v.name)}"></td>
+      <td><select data-t="variants" data-i="${i}" data-k="hf">${fuelOptions(v.hf)}</select></td>
+      <td><input type="number" step="0.01" min="0.01" data-t="variants" data-i="${i}" data-k="he" value="${v.he}"></td>
+      <td><select data-t="variants" data-i="${i}" data-k="wf">${fuelOptions(v.wf)}</select></td>
+      <td><input type="number" step="0.01" min="0.01" data-t="variants" data-i="${i}" data-k="we" value="${v.we}"></td>
+      <td><select data-t="variants" data-i="${i}" data-k="tariff">${tariffOptions(v.tariff)}</select></td>
+      <td><input type="number" step="10" data-t="variants" data-i="${i}" data-k="aux" value="${v.aux}"></td>
+      <td><input type="number" step="100" data-t="variants" data-i="${i}" data-k="service" value="${v.service}"></td>
+      <td><input type="number" step="1000" data-t="variants" data-i="${i}" data-k="inv" value="${v.inv}"></td>
+      <td class="noprint"><button data-del="${i}" title="Odebrat">✕</button></td></tr>`;
+  });
+  $("varTable").innerHTML = h;
+}
+
+function compute(){
+  const fuelById = Object.fromEntries(S.fuels.map(f => [f.id, f]));
+  const tarById = Object.fromEntries(S.tariffs.map(t => [t.id, t]));
+  const rows = [];
+  for(const v of S.variants){
+    if(!v.on) continue;
+    const t = tarById[v.tariff] || S.tariffs[0];
+    const elHeatPrice  = t.ntHeat  * t.nt + (1 - t.ntHeat)  * t.vt;
+    const elHousePrice = t.ntHouse * t.nt + (1 - t.ntHouse) * t.vt;
+    const used = new Set();
+    let elKwh = 0, costHeat = 0, costDhw = 0;
+
+    const part = (fuel, q, eff) => {
+      const e = q / Math.max(num(eff), 0.01);
+      if(fuel === "el"){ elKwh += e; return {kwh:e, cost:e * elHeatPrice}; }
+      const f = fuelById[fuel]; if(!f) return {kwh:e, cost:0};
+      used.add(fuel);
+      return {kwh:e, cost:e * (f.price / Math.max(f.kwhPerUnit, 1e-9))};
+    };
+    const ph = part(v.hf, S.qHeat, v.he);
+    const pw = part(v.wf, S.qDhw, v.we);
+    costHeat = ph.cost; costDhw = pw.cost;
+    const costHouse = (S.eHouse + num(v.aux)) * elHousePrice;
+    const fixedEl = t.fixed * 12;
+    let fixedFuel = 0; for(const id of used) fixedFuel += num(fuelById[id].fixed) * 12;
+    const service = num(v.service);
+    const total = costHeat + costDhw + costHouse + fixedEl + fixedFuel + service;
+    const heatOnly = costHeat + costDhw + fixedFuel + service; // bez domácí elektřiny a stálých plateb za el.
+    const depr = num(v.inv) / Math.max(S.years, 1);
+    rows.push({name:v.name, tariff:t.id, costHeat, costDhw, costHouse, fixedEl, fixedFuel, service, total,
+      perKwh: heatOnly / Math.max(S.qHeat + S.qDhw, 1), depr, totalDepr: total + depr,
+      inputKwh: ph.kwh + pw.kwh, elKwh: elKwh + S.eHouse + num(v.aux)});
+  }
+  return rows;
+}
+
+function renderResults(){
+  $("qHeatGJ").textContent = fmt(S.qHeat * 0.0036, 1) + " GJ/rok";
+  $("qDhwGJ").textContent  = fmt(S.qDhw  * 0.0036, 1) + " GJ/rok";
+  S.fuels.forEach((f,i) => { const c = $("fuelKwh"+i); if(c) c.textContent = fmt(f.price / Math.max(f.kwhPerUnit,1e-9), 2); });
+
+  const rows = compute().sort((a,b) => a.total - b.total);
+  const max = Math.max(...rows.map(r => r.totalDepr), 1);
+  let h = `<tr><th>Varianta</th><th>Sazba</th><th>Vytápění</th><th>Teplá voda</th><th>El. domácnost + pomocná</th><th>Stálé platby el.</th><th>Stálé platby paliva</th><th>Servis</th><th>Celkem [Kč/rok]</th><th>Měsíčně</th><th>Teplo [Kč/kWh]</th><th>Odpis inv. [Kč/rok]</th><th>Celkem vč. odpisu</th><th class="barcell">Porovnání (provoz | odpis)</th></tr>`;
+  rows.forEach((r,i) => {
+    const w1 = r.total / max * 100, w2 = r.depr / max * 100;
+    h += `<tr class="${i===0?"best":""}"><td>${esc(r.name)}</td><td>${r.tariff}</td>
+      <td>${fmt(r.costHeat)}</td><td>${fmt(r.costDhw)}</td><td>${fmt(r.costHouse)}</td>
+      <td>${fmt(r.fixedEl)}</td><td>${fmt(r.fixedFuel)}</td><td>${fmt(r.service)}</td>
+      <td><b>${fmt(r.total)}</b></td><td>${fmt(r.total/12)}</td><td>${fmt(r.perKwh,2)}</td>
+      <td>${fmt(r.depr)}</td><td>${fmt(r.totalDepr)}</td>
+      <td class="barcell"><div style="display:flex"><div class="bar" style="width:${w1}%"></div><div class="bar" style="width:${w2}%;background:#9db8e8"></div></div></td></tr>`;
+  });
+  $("resTable").innerHTML = h;
+  $("resNote").textContent = rows.length
+    ? `Seřazeno podle ročních provozních nákladů. „Teplo [Kč/kWh]“ = náklady na vytápění a TV vč. stálých plateb za palivo a servisu, dělené potřebou tepla (${fmt(S.qHeat+S.qDhw)} kWh = ${fmt((S.qHeat+S.qDhw)*0.0036,1)} GJ). Nezahrnuje stálé platby za elektřinu, které platí domácnost v každém případě.`
+    : "Není vybrána žádná varianta.";
+  window._rows = rows;
+}
+
+function update(){ save(); renderResults(); }
+
+document.addEventListener("input", e => {
+  const el = e.target;
+  if(["qHeat","qDhw","eHouse","years"].includes(el.id)){ S[el.id] = num(el.value); update(); return; }
+  const t = el.dataset.t; if(!t) return;
+  const item = S[t][+el.dataset.i], k = el.dataset.k;
+  if(el.type === "checkbox") item[k] = el.checked;
+  else if(el.type === "number") item[k] = num(el.value);
+  else item[k] = el.value;
+  update();
+});
+document.addEventListener("change", e => {
+  // přejmenování paliva/sazby se promítne do výběrů ve variantách
+  if(e.target.dataset.k === "name" && (e.target.dataset.t === "fuels" || e.target.dataset.t === "tariffs")) renderInputs();
+});
+document.addEventListener("click", e => {
+  const d = e.target.dataset.del;
+  if(d !== undefined){ S.variants.splice(+d, 1); renderInputs(); update(); }
+});
+$("addVar").onclick = () => {
+  S.variants.push({on:true, name:"Nová varianta", hf:"el", he:1, wf:"el", we:0.95, tariff:S.tariffs[0].id, aux:0, service:0, inv:0});
+  renderInputs(); update();
+};
+$("estApply").onclick = () => {
+  S.qHeat = Math.round(num($("estArea").value) * num($("estSpec").value));
+  S.qDhw  = Math.round(num($("estPers").value) * num($("estDhwPers").value));
+  renderInputs(); update();
+};
+$("resetBtn").onclick = () => {
+  if(confirm("Obnovit všechny výchozí hodnoty? Vaše úpravy budou ztraceny.")){ S = structuredClone(DEFAULTS); renderInputs(); update(); }
+};
+function download(name, text, type){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("exportBtn").onclick = () => download("naklady-vytapeni-nastaveni.json", JSON.stringify(S, null, 2), "application/json");
+$("importBtn").onclick = () => $("importFile").click();
+$("importFile").onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  try{
+    const s = JSON.parse(await f.text());
+    if(!s.variants || !s.fuels || !s.tariffs) throw new Error("chybí data");
+    S = s; renderInputs(); update();
+  }catch(err){ alert("Soubor nelze načíst: " + err.message); }
+  e.target.value = "";
+};
+$("csvBtn").onclick = () => {
+  const head = ["Varianta","Sazba","Vytápění","Teplá voda","El. domácnost+pomocná","Stálé platby el.","Stálé platby paliva","Servis","Celkem Kč/rok","Kč/kWh tepla","Odpis Kč/rok","Celkem vč. odpisu"];
+  const lines = [head.join(";")].concat((window._rows||[]).map(r =>
+    [r.name, r.tariff, r.costHeat, r.costDhw, r.costHouse, r.fixedEl, r.fixedFuel, r.service, r.total, r.perKwh, r.depr, r.totalDepr]
+      .map((v,i) => i < 2 ? `"${String(v).replace(/"/g,'""')}"` : (Math.round(v*100)/100).toString().replace(".", ",")).join(";")));
+  download("naklady-vytapeni.csv", "﻿" + lines.join("\r\n"), "text/csv");
+};
+
+renderInputs(); renderResults();
+</script>
+</body>
+</html>
